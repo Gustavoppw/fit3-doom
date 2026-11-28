@@ -122,4 +122,4 @@ fail:
     return 0;
 }
 
-APP_EXPORT(doom, "Doom Engine V8", 0, create, back, destroy)
+APP_EXPORT(doom, DOOM_APP_NAME, 0, create, back, destroy)

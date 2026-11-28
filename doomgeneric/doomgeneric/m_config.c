@@ -33,6 +33,12 @@
 #include "m_argv.h"
 #include "m_misc.h"
 
+#ifdef FITDOOM_DIRECT_FB
+#include "fitdoom_save.h"
+#include "sha1.h"
+#include "w_checksum.h"
+#endif
+
 #include "z_zone.h"
 
 //
@@ -2086,6 +2092,22 @@ void M_SetConfigDir(char *dir)
 
 char *M_GetSaveGameDir(char *iwadname)
 {
+#ifdef FITDOOM_DIRECT_FB
+    (void)iwadname;
+    // The band uses the same filename for each uploaded IWAD. Identify
+    // its lump directory so a different IWAD does not reuse these slots.
+    sha1_digest_t digest;
+    char fingerprint[sizeof digest * 2 + 1];
+    static const char hex[] = "0123456789abcdef";
+    W_Checksum(digest);
+    for (size_t i = 0; i < sizeof digest; ++i)
+    {
+        fingerprint[i * 2] = hex[digest[i] >> 4];
+        fingerprint[i * 2 + 1] = hex[digest[i] & 15];
+    }
+    fingerprint[sizeof fingerprint - 1] = '\0';
+    return M_StringJoin(FITDOOM_SAVE_PREFIX, fingerprint, "-", NULL);
+#else
     char *savegamedir;
 #if ORIGCODE
     char *topdir;
@@ -2124,5 +2146,6 @@ char *M_GetSaveGameDir(char *iwadname)
     }
 
     return savegamedir;
+#endif
 }
 

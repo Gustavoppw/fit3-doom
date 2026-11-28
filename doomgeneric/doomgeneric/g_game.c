@@ -41,6 +41,9 @@
 
 #include "p_setup.h"
 #include "p_saveg.h"
+#ifdef FITDOOM_DIRECT_FB
+#include "fitdoom_save.h"
+#endif
 #include "p_tick.h"
 
 #include "d_main.h"
@@ -1611,9 +1614,9 @@ void G_DoSaveGame (void)
 { 
     char *savegame_file;
     char *temp_savegame_file;
-    char *recovery_savegame_file;
-
-    recovery_savegame_file = NULL;
+#ifndef FITDOOM_DIRECT_FB
+    char *recovery_savegame_file = NULL;
+#endif
     temp_savegame_file = P_TempSaveGameFile();
     savegame_file = P_SaveGameFile(savegameslot);
 
@@ -1625,6 +1628,11 @@ void G_DoSaveGame (void)
 
     if (save_stream == NULL)
     {
+#ifdef FITDOOM_DIRECT_FB
+        gameaction = ga_nothing;
+        players[consoleplayer].message = "SAVE FAILED";
+        return;
+#else
         // Failed to save the game, so we're going to have to abort. But
         // to be nice, save to somewhere else before we call I_Error().
         recovery_savegame_file = M_TempFile("recovery.dsg");
@@ -1634,6 +1642,7 @@ void G_DoSaveGame (void)
             I_Error("Failed to open either '%s' or '%s' to write savegame.",
                     temp_savegame_file, recovery_savegame_file);
         }
+#endif
     }
 
     savegame_error = false;
@@ -1650,6 +1659,20 @@ void G_DoSaveGame (void)
     // Enforce the same savegame size limit as in Vanilla Doom, 
     // except if the vanilla_savegame_limit setting is turned off.
 
+#ifdef FITDOOM_DIRECT_FB
+    long length = ftell(save_stream);
+    int close_result = fclose(save_stream);
+    save_stream = NULL;
+    if (savegame_error || close_result != 0 || length <= 0
+        || (vanilla_savegame_limit && length > SAVEGAMESIZE)
+        || fitdoom_commit_save(temp_savegame_file, savegame_file) != 0)
+    {
+        fitdoom_discard_save(temp_savegame_file);
+        gameaction = ga_nothing;
+        players[consoleplayer].message = "SAVE FAILED";
+        return;
+    }
+#else
     if (vanilla_savegame_limit && ftell(save_stream) > SAVEGAMESIZE)
     {
         I_Error ("Savegame buffer overrun");
@@ -1674,6 +1697,7 @@ void G_DoSaveGame (void)
 
     remove(savegame_file);
     rename(temp_savegame_file, savegame_file);
+#endif
     
     gameaction = ga_nothing;
     M_StringCopy(savedescription, "", sizeof(savedescription));

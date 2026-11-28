@@ -1,10 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "f3app.h"
+#include "fitdoom_save.h"
 #include "doomgeneric.h"
 #include "doomkeys.h"
 #include "i_video.h"
 #include <setjmp.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -30,6 +32,8 @@
 #define CONTROL_Y 232
 #define CONTROL_H (F3_H - CONTROL_Y)
 #define CONTROL_GRID 3
+#define FILE_SLOTS 4
+#define FILE_FIRST_FD 3
 #define INK RGB(240,242,247)
 #define TILE RGB(46,61,83)
 #define ACTIVE RGB(43,111,87)
@@ -48,6 +52,11 @@ union Allocation {
 };
 
 typedef struct {
+    int descriptor;
+    int open;
+} EngineFile;
+
+typedef struct {
     F3App app;
     const F3Api *api;
     Allocation *allocations;
@@ -59,6 +68,7 @@ typedef struct {
     int video_in_ui, zone_in_ui;
     int preflight, armed;
     unsigned io_count;
+    EngineFile files[FILE_SLOTS];
     int initialized, failed, held;
     char error[157];
     unsigned read, write;
@@ -91,7 +101,7 @@ static const struct {
     short key;
     const char *label;
 } controls[CONTROL_GRID * CONTROL_GRID] = {
-    {KEY_UPARROW, "FORWARD"}, {KEY_ENTER, "OK"},      {KEY_FIRE, "FIRE"},
+    {KEY_ENTER, "OK"},       {KEY_UPARROW, "FORWARD"}, {KEY_FIRE, "FIRE"},
     {KEY_LEFTARROW, "LEFT"},  {KEY_DOWNARROW, "BACK"}, {KEY_RIGHTARROW, "RIGHT"},
     {KEY_ESCAPE, "MENU"},     {KEY_USE, "USE"},        {'2', "WEAPON 2"},
 };
@@ -165,55 +175,125 @@ void DG_SetError(const char *format, va_list args) {
 int mkdir(const char *path, mode_t mode) { (void)path; (void)mode; errno = EROFS; return -1; }
 void *_sbrk(ptrdiff_t size) { (void)size; errno = ENOMEM; return (void *)-1; }
 
-static int wad_fd = -1;
 static long seek_file(int fd, long offset, int whence) {
-    /* AZA3 filesystem adapter. The SDK exports open/read/close only. */
+    /* The SDK's file API has no seek. Use the AZA3 filesystem entry. */
     typedef int64_t (*Seek)(int, int64_t, int);
     int64_t result = ((Seek)0x2c1430c5u)(fd, offset, whence);
     return result < 0 || result > INT32_MAX ? -1 : (long)result;
 }
 
+static int save_path(const char *path) {
+    const size_t prefix = sizeof(FITDOOM_SAVE_PREFIX) - 1;
+    if (strncmp(path, FITDOOM_SAVE_PREFIX, prefix) != 0) return 0;
+    const char *name = path + prefix;
+    size_t length = strlen(name);
+    return length > 4 && strcmp(name + length - 4, ".dsg") == 0
+           && strchr(name, '/') == NULL;
+}
+
+int fitdoom_commit_save(const char *temporary, const char *destination) {
+    if (!save_path(temporary) || !save_path(destination)) return -1;
+    /* YAFFS rename replaces an existing file on the same volume. */
+    int (*rename_file)(const char *, const char *) = (void *)0x2c1432c7u;
+    return rename_file(temporary, destination);
+}
+
+void fitdoom_discard_save(const char *temporary) {
+    if (!save_path(temporary)) return;
+    int (*unlink_file)(const char *) = (void *)0x2c1430a5u;
+    unlink_file(temporary);
+}
+
+static EngineFile *open_file(int fd) {
+    if (fd < FILE_FIRST_FD || fd >= FILE_FIRST_FD + FILE_SLOTS
+        || !game->files[fd - FILE_FIRST_FD].open) {
+        errno = EBADF;
+        return NULL;
+    }
+    return &game->files[fd - FILE_FIRST_FD];
+}
+
 int _open(const char *name, int flags, int permissions) {
-    (void)flags; (void)permissions;
-    if (strcmp(name, WAD) != 0 || wad_fd >= 0) { errno = ENOENT; return -1; }
-    wad_fd = game->api->fopen(name, "r");
-    if (wad_fd < 0) { errno = ENOENT; return -1; }
-    return 3;
+    (void)permissions;
+    const char *mode;
+    if ((flags & O_ACCMODE) == O_RDONLY) {
+        if (strcmp(name, WAD) != 0 && !save_path(name)) { errno = ENOENT; return -1; }
+        mode = "r";
+    } else if ((flags & O_ACCMODE) == O_WRONLY && (flags & O_TRUNC) && save_path(name)) {
+        mode = "w";
+    } else {
+        errno = EACCES;
+        return -1;
+    }
+
+    for (int i = 0; i < FILE_SLOTS; i++) {
+        EngineFile *file = &game->files[i];
+        if (file->open) continue;
+        int descriptor = game->api->fopen(name, mode);
+        if (descriptor < 0) { errno = mode[0] == 'r' ? ENOENT : EIO; return -1; }
+        file->descriptor = descriptor;
+        file->open = 1;
+        return FILE_FIRST_FD + i;
+    }
+    errno = EMFILE;
+    return -1;
 }
 
 int _close(int fd) {
-    if (fd != 3 || wad_fd < 0) { errno = EBADF; return -1; }
-    int result = game->api->fclose(wad_fd);
-    wad_fd = -1;
-    return result;
-}
-int _read(int fd, void *buf, size_t len) {
-    if (fd != 3 || wad_fd < 0) { errno = EBADF; return -1; }
-    int result = game->api->fread(wad_fd, buf, len > 4096 ? 4096 : len);
-    yield_after_io();
-    return result;
-}
-int _write(int fd, const void *buf, size_t len) {
-    (void)buf;
-    if (fd == 1 || fd == 2) return len;
-    errno = EBADF;
+    EngineFile *file = open_file(fd);
+    if (!file) return -1;
+    int result = game->api->fclose(file->descriptor);
+    file->open = 0;
+    if (result == 0) return 0;
+    errno = EIO;
     return -1;
 }
-int _isatty(int fd) { return fd == 1 || fd == 2; }
-off_t _lseek(int fd, off_t offset, int whence) {
-    if (fd != 3 || wad_fd < 0) { errno = EBADF; return -1; }
-    off_t result = seek_file(wad_fd, offset, whence);
+
+int _read(int fd, void *buf, size_t len) {
+    EngineFile *file = open_file(fd);
+    if (!file) return -1;
+    int result = game->api->fread(file->descriptor, buf, len > 4096 ? 4096 : len);
     yield_after_io();
+    if (result >= 0) return result;
+    errno = EIO;
+    return -1;
+}
+
+int _write(int fd, const void *buf, size_t len) {
+    if (fd == 1 || fd == 2) return len;
+    EngineFile *file = open_file(fd);
+    if (!file) return -1;
+    int result = game->api->fwrite(file->descriptor, buf, len > 4096 ? 4096 : len);
+    yield_after_io();
+    yield_after_io();
+    if (result > 0 || (result == 0 && len == 0)) return result;
+    errno = EIO;
+    return -1;
+}
+
+int _isatty(int fd) { return fd == 1 || fd == 2; }
+
+off_t _lseek(int fd, off_t offset, int whence) {
+    EngineFile *file = open_file(fd);
+    if (!file) return -1;
+    off_t result = seek_file(file->descriptor, offset, whence);
+    yield_after_io();
+    if (result < 0) errno = EIO;
     return result;
 }
+
 int _fstat(int fd, struct stat *st) {
     memset(st, 0, sizeof *st);
     if (_isatty(fd)) { st->st_mode = S_IFCHR; return 0; }
-    if (fd != 3 || wad_fd < 0) { errno = EBADF; return -1; }
+    EngineFile *file = open_file(fd);
+    if (!file) return -1;
     st->st_mode = S_IFREG;
-    long pos = seek_file(wad_fd, 0, SEEK_CUR);
-    st->st_size = seek_file(wad_fd, 0, SEEK_END);
-    if (pos < 0 || st->st_size < 0 || seek_file(wad_fd, pos, SEEK_SET) < 0) { errno = EIO; return -1; }
+    long pos = seek_file(file->descriptor, 0, SEEK_CUR);
+    st->st_size = seek_file(file->descriptor, 0, SEEK_END);
+    if (pos < 0 || st->st_size < 0 || seek_file(file->descriptor, pos, SEEK_SET) < 0) {
+        errno = EIO;
+        return -1;
+    }
     return 0;
 }
 
@@ -464,7 +544,8 @@ static int tick(F3App *app, int pressed, int x, int y, int tap) {
 
 static void close_game(F3App *app) {
     (void)app;
-    if (wad_fd >= 0) _close(3);
+    for (int i = 0; i < FILE_SLOTS; i++)
+        if (game->files[i].open) _close(FILE_FIRST_FD + i);
     while (game->allocations) __wrap_free(game->allocations + 1);
     const F3Api *api = game->api;
     FitDoom *p = game;

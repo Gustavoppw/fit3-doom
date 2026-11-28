@@ -606,6 +606,15 @@ void M_DrawSave(void)
     for (i = 0;i < load_end; i++)
     {
 	M_DrawSaveLoadBorder(LoadDef.x,LoadDef.y+LINEHEIGHT*i);
+#ifdef FITDOOM_DIRECT_FB
+        if (!LoadMenu[i].status && (!saveStringEnter || i != saveSlot))
+        {
+            char name[SAVESTRINGSIZE];
+            M_snprintf(name, sizeof(name), "SAVE %d (EMPTY)", i + 1);
+            M_WriteText(LoadDef.x, LoadDef.y + LINEHEIGHT * i, name);
+            continue;
+        }
+#endif
 	M_WriteText(LoadDef.x,LoadDef.y+LINEHEIGHT*i,savegamestrings[i]);
     }
 	
@@ -639,8 +648,12 @@ void M_SaveSelect(int choice)
     
     saveSlot = choice;
     M_StringCopy(saveOldString,savegamestrings[choice], SAVESTRINGSIZE);
+#ifdef FITDOOM_DIRECT_FB
+    M_snprintf(savegamestrings[choice], SAVESTRINGSIZE, "SAVE %d", choice + 1);
+#else
     if (!strcmp(savegamestrings[choice], EMPTYSTRING))
-	savegamestrings[choice][0] = 0;
+        savegamestrings[choice][0] = 0;
+#endif
     saveCharIndex = strlen(savegamestrings[choice]);
 }
 

@@ -11,7 +11,11 @@ import numpy as np
 root = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("toolkit", type=Path, help="path to a fit3-toolkit checkout")
+parser.add_argument("--version", type=int, default=11, help="release number for in-place upgrades")
 args = parser.parse_args()
+if not 1 <= args.version <= 999_999_999:
+    parser.error("--version must be between 1 and 999999999")
+app_name = f"Doom Engine V{args.version}"
 toolkit = args.toolkit.resolve() / "src"
 sys.path[:0] = [str(toolkit / sub) for sub in ("f3x", "watch", "assets")]
 import f3x
@@ -35,12 +39,14 @@ crc, = struct.unpack_from("<I", module, 20)
 with tempfile.TemporaryDirectory() as temp:
     directory = Path(temp)
     make_font(directory / "lightfont.h")
-    (directory / "engine-crc.h").write_text(f"#define ENGINE_CRC 0x{crc:08x}u\n")
+    (directory / "engine-crc.h").write_text(
+        f'#define ENGINE_CRC 0x{crc:08x}u\n#define DOOM_APP_NAME "{app_name}"\n'
+    )
     image, app_off, relocs = f3x.compile_app(str(root / "f3x/launcher.c"), temp, (temp,))
 with Image.open(root / "f3x/doom-logo.png") as logo:
     rgba = np.asarray(logo.convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS), dtype=int)
 icon = mkicon.encode_indexed4(rgba[..., :3], rgba[..., 3])
-package = bytearray(f3x.pack("Doom Engine V8", image, app_off, relocs, icon))
+package = bytearray(f3x.pack(app_name, image, app_off, relocs, icon))
 f3x.parse(package)
 package[52:56] = b"F3DX"
 package.extend(module)
