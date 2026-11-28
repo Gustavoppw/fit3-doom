@@ -6,8 +6,8 @@ starts with **v8**, which uses nine enlarged touchscreen buttons.
 
 ## Install
 
-Download **Fit3 App Installer 1.5** and `fitdoom.f3x` from the
-[GitHub release](https://github.com/Gustavoppw/fit3-doom/releases/tag/v8-f3x).
+Download **Fit3 App Installer 1.6** and `fitdoom.f3x` from the
+[latest GitHub release](https://github.com/Gustavoppw/fit3-doom/releases/latest).
 Use the installer to send the `.f3x` and a compatible IWAD, such as the
 Doom shareware IWAD. The installer stores the IWAD at `/user/apps/doom.wad`.
 Open **Doom Engine V8** directly from **App Hub**.
@@ -40,7 +40,7 @@ PATH="$ARM_GNU_BIN:$PATH" python3 build-f3x.py /path/to/fit3-toolkit
 
 This produces `build/fitdoom.f3x`. The App Hub loads a small launcher that
 streams the embedded engine from the remainder of the same file. Use
-Installer 1.5 for this extended package.
+Installer 1.5 or later for this extended package.
 
 ## License
 

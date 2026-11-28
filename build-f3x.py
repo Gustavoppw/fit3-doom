@@ -6,6 +6,7 @@ import sys
 import tempfile
 
 from PIL import Image, ImageDraw, ImageFont
+import numpy as np
 
 root = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser(description=__doc__)
@@ -36,7 +37,9 @@ with tempfile.TemporaryDirectory() as temp:
     make_font(directory / "lightfont.h")
     (directory / "engine-crc.h").write_text(f"#define ENGINE_CRC 0x{crc:08x}u\n")
     image, app_off, relocs = f3x.compile_app(str(root / "f3x/launcher.c"), temp, (temp,))
-icon = mkicon.encode_indexed4(*mkicon.draw("hub", 64))
+with Image.open(root / "f3x/doom-logo.png") as logo:
+    rgba = np.asarray(logo.convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS), dtype=int)
+icon = mkicon.encode_indexed4(rgba[..., :3], rgba[..., 3])
 package = bytearray(f3x.pack("Doom Engine V8", image, app_off, relocs, icon))
 f3x.parse(package)
 package[52:56] = b"F3DX"
