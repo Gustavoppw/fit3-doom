@@ -6,13 +6,16 @@ starts with **v8**, which uses nine enlarged touchscreen buttons.
 
 ## Install
 
-Use a compatible IWAD, such as the Doom shareware IWAD. The installer
-expects it on the band at `/user/apps/doom.wad`. Install the launcher
-`fitdoom.f3a` if needed, then send `fitdoom.f3d` from the Android installer.
-Enable **Allow replacement** if an engine module is already installed.
+Download **Fit3 App Installer 1.5** and `fitdoom.f3x` from the
+[GitHub release](https://github.com/Gustavoppw/fit3-doom/releases/tag/v8-f3x).
+Use the installer to send the `.f3x` and a compatible IWAD, such as the
+Doom shareware IWAD. The installer stores the IWAD at `/user/apps/doom.wad`.
+Open **Doom Engine V8** directly from **App Hub**.
 
-Open **App Hub → My apps → Doom Engine**. Tap **Check WAD**, **Check game RAM**,
-**Reserve game RAM**, then **Start engine**.
+Tap **Check WAD**, **Check game RAM**, **Reserve game RAM**, then **Start
+engine**. The `.f3x` contains the loader and engine in one App Hub slot.
+The watch needs the combined AZA3 App Hub firmware and its Bluetooth app
+transfer support.
 
 ## Build
 
@@ -27,9 +30,23 @@ python3 build-launcher.py
 
 The commands produce `build/fitdoom.f3d` and `build/fitdoom.f3a`.
 
+For the single-file package, install NumPy, Pillow, and DejaVu Sans Mono.
+Clone [fit3-toolkit](https://github.com/yksen/fit3-toolkit) at
+`c9ecea8a3278553c3e768d648dc090fc4725de4f`, then run from this repository:
+
+```sh
+PATH="$ARM_GNU_BIN:$PATH" python3 build-f3x.py /path/to/fit3-toolkit
+```
+
+This produces `build/fitdoom.f3x`. The App Hub loads a small launcher that
+streams the embedded engine from the remainder of the same file. Use
+Installer 1.5 for this extended package.
+
 ## License
 
 The port and launcher are GPL-2.0-or-later. See the DoomGeneric license
 and copyright notices in the [upstream source](doomgeneric/).
+The `.f3x` bridge is GPL-3.0-or-later and uses Apache-2.0 Fit3 toolkit
+helpers and a bitmap derived from DejaVu Sans Mono. See [f3x](f3x/).
 Obtain your IWAD separately. Samsung firmware and game data are not
 included.

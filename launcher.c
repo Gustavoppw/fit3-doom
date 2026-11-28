@@ -2,6 +2,12 @@
 #include "f3app.h"
 
 #define PATH "/user/apps/fitdoom.f3d"
+#ifndef OPEN_ENGINE
+#define OPEN_ENGINE(api) ((api)->fopen(PATH, "r"))
+#endif
+#ifndef ENGINE_OPEN_ERROR
+#define ENGINE_OPEN_ERROR "Send fitdoom.f3d first"
+#endif
 #define INK RGB(240,242,247)
 #define BG RGB(11,20,30)
 
@@ -58,8 +64,8 @@ static void load_slice(Launcher *s) {
 
     switch (s->phase) {
     case OPEN:
-        s->fd = api->fopen(PATH, "r");
-        if (s->fd < 0) { error = "Send fitdoom.f3d first"; break; }
+        s->fd = OPEN_ENGINE(api);
+        if (s->fd < 0) { error = ENGINE_OPEN_ERROR; break; }
         if (!read_exact(api, s->fd, h, sizeof *h) || h->magic != 0x31443346u || h->reserved ||
             h->size < 64 || h->size > 512 * 1024 || h->bss > 384 * 1024 ||
             (h->entry & 1) || h->entry > h->size - 2 || h->relocs > 16384) break;
